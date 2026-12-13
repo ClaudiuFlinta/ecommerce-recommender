@@ -1,368 +1,341 @@
-# Chapter 3 --- Dataset Investigation and Exploratory Data Analysis
+# 03 — MovieLens 100K Dataset Investigation and Exploratory Data Analysis
 
 ## 3.1 Purpose
 
-This chapter investigates the RetailRocket dataset before implementation
-of the recommendation model. The analysis covers file structure, data
-quality, user and product activity, event types, product metadata, and
-the time dimension. Findings are used to establish the initial
-data-preparation and evaluation decisions.
+This chapter investigates the MovieLens 100K dataset before and during implementation of the recommendation model.
 
-The analysis was performed with Python 3.11 and pandas, NumPy,
-Matplotlib, and Seaborn in the `ecommerce-recommender` environment.
+The analysis covers:
 
-## 3.2 Dataset source and files
-
-The dataset was obtained from Kaggle:
-https://www.kaggle.com/datasets/retailrocket/ecommerce-dataset
-
-The raw files stored in `data/raw/` are:
-
-  File                          Contents
-  ----------------------------- ----------------------------------------
-  `events.csv`                  Visitor interaction events
-  `item_properties_part1.csv`   Timestamped item properties
-  `item_properties_part2.csv`   Additional timestamped item properties
-  `category_tree.csv`           Category hierarchy
-
-Initial dimensions:
-
-  File                                  Rows   Columns
-  ----------------------------- ------------ ---------
-  `events.csv`                     2,756,101         5
-  `item_properties_part1.csv`     10,999,999         4
-  `item_properties_part2.csv`      9,275,903         4
-  `category_tree.csv`                  1,669         2
-
-`events.csv` contains `timestamp`, `visitorid`, `event`, `itemid`, and
-`transactionid`. Both property files contain `timestamp`, `itemid`,
-`property`, and `value`. The category tree contains `categoryid` and
-`parentid`.
-
-The original CSV files are preserved as raw source data. Cleaning is
-performed on derived data rather than modifying the originals.
-
-## 3.3 Initial data quality
-
-The initial inspection found:
-
-  Column                              Missing values
-  --------------------------------- ----------------
-  `events.csv`: `transactionid`            2,733,644
-  `category_tree.csv`: `parentid`                 25
-  Other inspected columns                          0
-
-Missing transaction IDs are expected for many non-transaction events.
-The 25 missing category parent IDs are root-category candidates, not
-automatically data errors.
-
-The `property` column was inferred as text in one property file and
-numeric in the other. The analysis therefore converts it to text
-(`astype(str)`) before filtering or combining property records.
-
-## 3.4 Interaction types and scale
-
-The event types are `view`, `addtocart`, and `transaction`. After exact
-duplicate removal, counts were:
-
-  Event            Interactions
-  ------------- ---------------
-  View                2,664,218
-  Add to cart            68,966
-  Transaction            22,457
-  **Total**       **2,755,641**
-
-![Interaction counts by event type](images/event_types.png)
-
-The dataset contains 1,407,580 unique visitors and 235,061 unique
-products with at least one interaction. Views dominate, while
-add-to-cart and transaction events are less frequent but represent
-stronger behavioral signals.
-
-## 3.5 Duplicate event investigation
-
-`events.duplicated().sum()` identified 460 duplicate occurrences beyond
-the first copy. Using `keep=False` identified 918 rows that belong to
-duplicate groups. The multiplicity check found 456 groups occurring
-twice and 2 groups occurring three times: 458 duplicated groups in
-total.
-
-Rows belonging to duplicate groups:
-
-  Event           Rows
-  ------------- ------
-  Add to cart      732
-  View             186
-  Transaction        0
-
-The preparation rule is to remove exact duplicate event rows from
-derived data while preserving the original raw file. Repeated events
-with different timestamps or other differing fields are retained because
-they may represent separate actions.
-
-## 3.6 User activity
-
-Activity was calculated as the number of event rows per visitor after
-exact duplicate removal.
-
-  Statistic              Interactions per user
-  -------------------- -----------------------
-  Mean                                    1.96
-  Standard deviation                     12.58
-  Minimum                                    1
-  25th percentile                            1
-  Median                                     1
-  75th percentile                            2
-  Maximum                                7,757
-
-  User activity         Users   Approximate share
-  --------------- ----------- -------------------
-  1 interaction     1,001,591               71.2%
-  2--5                347,362               24.7%
-  6--10                39,060                2.8%
-  More than 10         19,567                1.4%
-
-![User activity groups](images/user_activity_groups.png)
-
-The user interaction distribution is highly sparse: about 71.2% of
-visitors have only one recorded interaction. This limits the behavioral
-history available for personalized collaborative filtering. The mean is
-higher than the median because a small number of visitors have very
-large histories.
-
-## 3.7 Product activity
-
-  Statistic              Interactions per product
-  -------------------- --------------------------
-  Mean                                      11.72
-  Standard deviation                        37.02
-  Minimum                                       1
-  25th percentile                               1
-  Median                                        3
-  75th percentile                               9
-  Maximum                                   3,412
-
-  Product activity     Products   Approximate share
-  ------------------ ---------- -------------------
-  1 interaction          73,616               31.3%
-  2--5                   81,151               34.5%
-  6--10                  29,238               12.4%
-  More than 10           51,056               21.7%
-
-![Product activity groups](images/product_activity_groups.png)
-
-The median product has three interactions. The most interacted product
-was item `187946` with 3,412 interactions, followed by item `461686`
-with 2,975. These are dataset identifiers, not human-readable product
-names.
-
-## 3.8 Event types by product
-
-After duplicate removal:
-
-  Event              Events   Unique products
-  ------------- ----------- -----------------
-  View            2,664,218           234,838
-  Add to cart        68,966            23,903
-  Transaction        22,457            12,025
-
-The most viewed product was `187946` with 3,410 views. The most
-frequently added-to-cart and purchased product was `461686`, with 304
-add-to-cart events and 133 transactions. This difference reinforces that
-views, carts, and transactions should not be treated as identical
-signals.
-
-## 3.9 Category hierarchy
-
-The category tree contains 1,669 rows and 1,669 unique category IDs.
-There are 25 missing parent IDs, which are root-category candidates, and
-362 distinct non-null parent IDs.
-
-The tree supplies category relationships but not readable category
-names. The project can use category IDs and their hierarchy, but must
-not invent human-readable labels.
-
-## 3.10 Timestamped item properties
-
-The property files were processed in chunks of 500,000 rows to reduce
-memory use. Two identifiable properties were investigated: `categoryid`
-and `available`.
-
-### 3.10.1 Category records and validation
-
-There are 788,214 `categoryid` records covering 417,053 unique products,
-with 1,242 distinct category values.
-
-Comparison against the category tree:
-
-  Validation                                Records
-  ----------------------------------- -------------
-  Category values found in the tree         788,047
-  Values not found in the tree                  167
-  **Total**                             **788,214**
-
-Approximately 99.98% of category records match the supplied category
-tree. The 167 unmatched records represent 30 distinct numeric category
-IDs. The largest unmatched group is category `306`, appearing 91 times.
-
-Unmatched values are retained rather than silently discarded or assigned
-invented parent categories. A later hierarchy join may leave their
-parent information missing.
-
-### 3.10.2 Category coverage and history
-
-Of the 235,061 products with interactions, 185,246 have at least one
-category record and 49,815 do not. This is 78.81% existence-based
-category coverage among interacted products. It does not guarantee that
-the category was available at the time of each interaction.
-
-Category values can change over time. For example, item `25` has
-category `1509` in earlier records and category `72` in later records.
-The dataset provides item IDs, not product titles, so this tells us that
-the recorded category changed; it does not tell us the item's real-world
-product name.
-
-Correct aggregation of category history found:
-
-  Statistic                                            Result
-  ------------------------------------------------- ---------
-  Products with category records                      417,053
-  Mean category records per product                      1.89
-  Median category records per product                       1
-  Maximum category records for a product                   18
-  Products with multiple distinct category values      23,352
-
-  Distinct category values per product     Products
-  -------------------------------------- ----------
-  1                                         393,701
-  2                                          21,373
-  3                                           1,931
-  4                                              48
-
-A product/timestamp conflict check found 788,214 unique
-product/timestamp combinations and zero combinations with multiple
-distinct category values. Thus, no simultaneous conflicting category
-values were found.
-
-For time-aware use at time `t`, the intended rule is to select the
-latest category record with timestamp less than or equal to `t`. If none
-exists, category information is unavailable at that time.
-
-### 3.10.3 Availability records
-
-There are 1,503,639 `available` records covering 417,053 unique
-products.
-
-  Stored value     Records   Approximate share
-  -------------- --------- -------------------
-  `0`              863,086               57.4%
-  `1`              640,553               42.6%
-
-There are 67,001 products with multiple distinct availability values
-over time. The product/timestamp consistency check found 1,503,639
-unique combinations and zero conflicting combinations.
-
-The values are stored as `0` and `1`. Their exact business meaning
-should be confirmed from dataset documentation before labeling them
-definitively as unavailable and available. They are timestamped, so
-their value can vary over time. A time-aware lookup should use the
-latest record at or before the relevant time, leaving the value unknown
-if no earlier record exists.
-
-## 3.11 Interaction timeline
-
-Timestamps are Unix milliseconds. After conversion to datetime, the
-observation period is:
-
--   First interaction: `2015-05-03 03:00:04.384`
--   Last interaction: `2015-09-18 02:59:47.788`
-
-Monthly interaction counts after exact duplicate removal:
-
-  Month               Interactions
-  ---------------- ---------------
-  May 2015                 590,584
-  June 2015                610,313
-  July 2015                697,849
-  August 2015              553,237
-  September 2015           303,658
-  **Total**          **2,755,641**
-
-![Monthly interactions](images/monthly_interactions.png)
-
-July has the highest volume. September is a partial month because the
-dataset ends on September 18. The first and last weekly intervals are
-also partial weeks.
-
-## 3.12 Implications for ALS and the LLM extension
-
-The event log contains implicit behavioral feedback rather than explicit
-ratings. For the first ALS experiment, the project adopts these initial
-event weights:
-
-  Event           Initial weight
-  ------------- ----------------
-  View                         1
-  Add to cart                  3
-  Transaction                  5
-
-These are experimental design choices, not values supplied by the
-dataset. They encode the assumption that adding an item to a cart is a
-stronger positive signal than viewing it, and a transaction is stronger
-still.
-
-Weighted events will be aggregated by visitor and item to construct the
-ALS input. The exact aggregation and confidence transformation will be
-specified in the implementation chapter.
-
-The user-item matrix will be sparse. Users with little or no history are
-difficult to personalize for, so a fallback such as popular-item
-recommendations may be needed.
-
-Evaluation will use a chronological split: earlier interactions for
-training and later interactions for testing. The exact cutoff will be
-selected during data preparation. Random splitting is avoided because it
-can allow future behavior to influence training.
-
-The dataset does not include a conventional catalogue of readable
-product titles and descriptions. The later LLM component must therefore
-not invent product names, specifications, or category labels.
-Explanations must be grounded in fields and behavioral evidence actually
-available to the system.
-
-## 3.13 Data preparation rules
-
-The investigation establishes these initial rules:
-
-1.  Preserve original CSV files in `data/raw/`.
-2.  Remove exact duplicate event rows from derived interaction data.
-3.  Retain repeated events that differ in timestamp or other recorded
-    fields.
-4.  Map events to initial weights: view = 1, add-to-cart = 3,
-    transaction = 5.
-5.  Aggregate weighted interactions by visitor and item for ALS.
-6.  Use a chronological train/test split.
-7.  Treat category and availability as timestamped properties.
-8.  For time-aware metadata, select the latest record at or before the
-    relevant timestamp.
-9.  Preserve unmatched category IDs and missing metadata.
-10. Do not invent product names or meanings for undocumented numeric
-    properties.
+- Dataset structure and scale.
+- Rating distribution.
+- User and movie activity.
+- Missing metadata.
+- User-item matrix sparsity.
+- Predefined training and test partitions.
+- Implications for implicit-feedback ALS and evaluation.
+
+The findings are used to establish the data preparation and evaluation decisions.
+
+## 3.2 Dataset Source and Files
+
+The project uses the MovieLens 100K dataset distributed by GroupLens.
+
+The dataset contains 100,000 ratings collected from 943 users on 1,682 movies. Ratings use an integer scale from 1 to 5.
+
+The raw files are stored in `data/raw/`.
+
+Important files include:
+
+| File | Contents |
+|---|---|
+| `u.data` | User ID, movie ID, rating, timestamp |
+| `u.item` | Movie ID, title, release information, IMDb URL, genre indicators |
+| `u.user` | User demographic information |
+| `u.genre` | Genre names and identifiers |
+| `u.info` | Dataset dimensions |
+| `u1.base`–`u5.base` | Training partitions |
+| `u1.test`–`u5.test` | Corresponding test partitions |
+| `ua.base`, `ua.test`, `ub.base`, `ub.test` | Alternative predefined partitions |
+
+The original files are preserved in `data/raw/`. Data processing is performed on data loaded into memory or on derived data rather than modifying the original files.
+
+## 3.3 Dataset Structure
+
+### 3.3.1 Ratings
+
+The `u.data` file contains four tab-separated fields and does not include a header row:
+
+| Field | Description |
+|---|---|
+| `user_id` | User identifier |
+| `item_id` | Movie identifier |
+| `rating` | Explicit rating from 1 to 5 |
+| `timestamp` | Time at which the rating was recorded |
+
+The data is loaded using pandas with explicitly supplied column names.
+
+### 3.3.2 Movie Metadata
+
+The `u.item` file uses the pipe (`|`) character as a separator and contains 24 columns:
+
+- Movie ID.
+- Movie title.
+- Release date.
+- Video release date.
+- IMDb URL.
+- Nineteen binary genre indicators.
+
+The file is read using the `latin-1` encoding to handle the character set used by the source data.
+
+The genre columns include categories such as Action, Adventure, Animation, Children's, Comedy, Crime, Documentary, Drama, Fantasy, Film-Noir, Horror, Musical, Mystery, Romance, Sci-Fi, Thriller, War, and Western, together with the `unknown` indicator.
+
+## 3.4 Dataset Dimensions
+
+The dataset dimensions reported by the supplied dataset information and confirmed during exploration are:
+
+| Measure | Count |
+|---|---:|
+| Users | 943 |
+| Movies | 1,682 |
+| Ratings | 100,000 |
+
+The average number of ratings per user is approximately 106.04.
+
+The average number of ratings per movie is approximately 59.45.
+
+These averages hide substantial differences in activity between users and movies, which are examined below.
+
+## 3.5 Rating Distribution
+
+The distribution of explicit ratings is:
+
+| Rating | Number of ratings | Percentage |
+|---:|---:|---:|
+| 1 | 6,110 | 6.11% |
+| 2 | 11,370 | 11.37% |
+| 3 | 27,145 | 27.15% |
+| 4 | 34,174 | 34.17% |
+| 5 | 21,201 | 21.20% |
+| **Total** | **100,000** | **100.00%** |
+
+Summary statistics:
+
+| Statistic | Rating |
+|---|---:|
+| Mean | 3.52986 |
+| Standard deviation | 1.125674 |
+| Minimum | 1 |
+| Median | 4 |
+| Maximum | 5 |
+
+Ratings of 4 are the most frequent, followed by ratings of 5. Ratings of 1 are the least frequent.
+
+The mean rating is approximately 3.53, indicating that the dataset contains a relatively positive overall rating tendency.
+
+## 3.6 User Activity
+
+The number of ratings per user has the following descriptive statistics:
+
+| Statistic | Ratings per user |
+|---|---:|
+| Count | 943 |
+| Mean | 106.0445 |
+| Standard deviation | 100.9317 |
+| Minimum | 20 |
+| 25th percentile | 33 |
+| Median | 65 |
+| 75th percentile | 148 |
+| Maximum | 737 |
+
+The distribution is uneven. Some users have rated substantially more movies than others.
+
+The minimum of 20 ratings per user is an important property of MovieLens 100K. It means the dataset does not contain users with zero historical ratings in its original evaluation population.
+
+This limitation is relevant to the later cold-start investigation: users with no ratings must be simulated or evaluated through a separate experimental setup rather than treated as naturally occurring users in the standard dataset.
+
+## 3.7 Movie Activity
+
+The number of ratings per movie has the following descriptive statistics:
+
+| Statistic | Ratings per movie |
+|---|---:|
+| Count | 1,682 |
+| Mean | 59.453 |
+| Standard deviation | 80.3838 |
+| Minimum | 1 |
+| Median | 27 |
+| 75th percentile | 80 |
+| Maximum | 583 |
+
+The most frequently rated movies include:
+
+| Movie | Number of ratings |
+|---|---:|
+| Star Wars (1977) | 583 |
+| Contact (1997) | 509 |
+| Fargo (1996) | 508 |
+| Return of the Jedi (1983) | 507 |
+| Liar Liar (1997) | 485 |
+| English Patient, The (1996) | 481 |
+| Scream (1996) | 478 |
+| Toy Story (1995) | 452 |
+| Air Force One (1997) | 431 |
+| Independence Day (ID4) (1996) | 429 |
+
+The popularity distribution is uneven. A relatively small group of movies receives many ratings, while many movies receive considerably fewer ratings.
+
+This is a common characteristic of recommendation datasets and can influence the ranking performance of collaborative filtering models.
+
+## 3.8 Missing Values
+
+The inspection of the rating and movie metadata files found:
+
+### Ratings (`u.data`)
+
+No missing values were found in the four rating fields.
+
+### Movie metadata (`u.item`)
+
+The following missing values were identified:
+
+| Field | Missing values |
+|---|---:|
+| `release_date` | 1 |
+| `video_release_date` | 1,682 |
+| `imdb_url` | 3 |
+
+The missing video release dates are present for all movies in this dataset version. They are not required by the current ALS model.
+
+Movie titles and genre indicators provide the main descriptive movie information intended for later use by the LLM component.
+
+Missing metadata should not be replaced with invented information.
+
+## 3.9 User-Item Matrix Sparsity
+
+A complete user-item matrix would contain one entry for every possible user-movie pair.
+
+The number of possible entries is:
+
+\[
+943 \times 1682 = 1,586,126
+\]
+
+The dataset contains 100,000 observed ratings.
+
+Therefore:
+
+- Observed density: approximately 6.30%.
+- Sparsity: approximately 93.70%.
+
+The matrix is highly sparse: most users have not rated most movies.
+
+Sparse matrix representations are therefore appropriate for the ALS implementation. The project uses SciPy sparse matrices rather than constructing a dense matrix.
+
+## 3.10 Predefined Training and Test Folds
+
+MovieLens 100K provides five predefined folds:
+
+- `u1.base` and `u1.test`
+- `u2.base` and `u2.test`
+- `u3.base` and `u3.test`
+- `u4.base` and `u4.test`
+- `u5.base` and `u5.test`
+
+Each fold contains:
+
+| Partition | Ratings |
+|---|---:|
+| Training (`.base`) | 80,000 |
+| Test (`.test`) | 20,000 |
+| Total | 100,000 |
+
+The five test partitions are disjoint and collectively cover the 100,000 ratings.
+
+The folds are used as a five-fold evaluation procedure. They should not be interpreted as chronological splits. Although `u.data` contains timestamps, the predefined `u1`–`u5` partitions are not assumed to represent a time-ordered evaluation.
+
+### 3.10.1 User Coverage per Fold
+
+The number of users with ratings in each test partition differs:
+
+| Fold | Training ratings | Test ratings | Users in training | Users in test |
+|---:|---:|---:|---:|---:|
+| 1 | 80,000 | 20,000 | 943 | 459 |
+| 2 | 80,000 | 20,000 | 943 | 653 |
+| 3 | 80,000 | 20,000 | 943 | 869 |
+| 4 | 80,000 | 20,000 | 943 | 923 |
+| 5 | 80,000 | 20,000 | 943 | 927 |
+
+All 943 users are represented in every training partition. Only users with ratings in the corresponding test partition are evaluated in that fold.
+
+A user can appear in more than one test fold. Therefore, the total number of user-fold evaluation cases is not the number of unique users.
+
+## 3.11 Data Preparation Decisions
+
+The current data preparation implementation uses the following decisions.
+
+### 3.11.1 Positive Interaction Threshold
+
+The original dataset contains explicit ratings from 1 to 5. The ALS implementation uses an implicit-feedback formulation.
+
+A rating threshold of 4 is used:
+
+\[
+positive(u,i) =
+\begin{cases}
+1, & rating(u,i) \geq 4\\
+0, & rating(u,i) < 4
+\end{cases}
+\]
+
+In the current implementation, ratings of 4 and 5 are retained as positive interaction values in the sparse matrix. Ratings of 1, 2, and 3 are not included as positive interactions.
+
+Consequently, a missing entry in the ALS interaction matrix does not distinguish between a movie that was never rated and a movie that received a rating below the positive threshold.
+
+The original training data is preserved separately. It is used to prevent movies already rated by a user, including movies rated below 4, from being recommended again.
+
+The threshold is an experimental design choice. It defines what counts as a positive preference for the purpose of this implicit-feedback model.
+
+### 3.11.2 User and Movie Index Mappings
+
+The original user and movie identifiers are not assumed to be contiguous matrix indices.
+
+The preparation script creates mappings from original IDs to zero-based matrix indices:
+
+- `user_to_index`
+- `item_to_index`
+
+These mappings are required to construct the sparse matrix and to translate between model indices and original dataset identifiers.
+
+The movie mapping is based on movie IDs present in the training partition. It defines the movie catalogue available to the model in that fold.
+
+### 3.11.3 Sparse Matrix Construction
+
+The positive interactions are represented using a SciPy COO matrix and then converted to CSR format.
+
+The matrix dimensions are determined by the number of distinct users and movies in the training partition.
+
+The sparse representation avoids allocating memory for all user-movie combinations, most of which have no positive interaction.
+
+### 3.11.4 Separation of Training and Test Data
+
+For each fold:
+
+- The `.base` file is used to construct the interaction matrix and train ALS.
+- The `.test` file is used only for evaluation.
+- Test ratings are not used to train ALS.
+- Test ratings are not used to construct the user preference profile.
+- Previously rated movies are identified using the training history only.
+
+This separation prevents test information from leaking into model training.
+
+## 3.12 Implications for Recommendation and Evaluation
+
+The dataset characteristics have several implications.
+
+1. **High sparsity:** The user-item matrix is approximately 93.70% sparse, making sparse matrix operations appropriate.
+2. **Uneven user activity:** Users have different amounts of training history, which can affect recommendation quality.
+3. **Uneven movie popularity:** Popular movies have many more ratings than less popular movies.
+4. **No natural zero-history users:** The dataset's users have at least 20 ratings overall, so cold-start users require a separate experiment.
+5. **Explicit source ratings, implicit ALS input:** The original ratings are transformed into positive interactions for model training, while the original test ratings define relevance.
+6. **Available movie metadata:** Titles and genres can support the later LLM component, but generated explanations must remain grounded in these fields.
+7. **Predefined rather than temporal folds:** The evaluation uses the supplied five-fold partitions and does not claim to measure future-only recommendation performance.
+
+## 3.13 Dataset Terms and Citation
+
+The MovieLens dataset is provided by GroupLens. The project should acknowledge the dataset and cite the associated publication:
+
+Harper, F. M., & Konstan, J. A. (2015). The MovieLens Datasets: History and Context. *ACM Transactions on Interactive Intelligent Systems*, 5(4), Article 19.
+
+DOI: https://doi.org/10.1145/2827872
+
+The dataset is made available for research use subject to its terms. The project should not imply endorsement by GroupLens. Commercial or revenue-generating use may require additional permission, and redistribution of the dataset should not be assumed to be permitted.
 
 ## 3.14 Conclusion
 
-RetailRocket contains 2,755,641 non-duplicate interactions, 1,407,580
-visitors, and 235,061 interacted products. The interaction data is
-highly sparse, particularly on the user side. Product metadata is
-timestamped and can change over time.
+MovieLens 100K contains 100,000 ratings from 943 users on 1,682 movies. The user-item matrix is highly sparse, with approximately 93.70% of possible entries unobserved.
 
-The investigation identified exact duplicate event rows, characterized
-user and product activity, validated most category records against the
-category tree, and found no simultaneous conflicting category or
-availability values for the same product and timestamp.
+The dataset provides five predefined 80/20 folds, allowing the classical ALS model to be trained and evaluated five times using consistent partitions.
 
-These findings support an implicit-feedback ALS model using weighted
-interactions, chronological evaluation, and point-in-time handling of
-metadata. The next implementation stage will construct the weighted
-user-item data, train ALS, generate candidate recommendations, and
-evaluate model performance.
+The project treats ratings of 4 and 5 as positive implicit interactions for ALS training, while preserving the original ratings for evaluation. This distinction allows the model to learn from positive feedback while evaluation relevance remains defined from the original test ratings.
+
+The findings support the use of sparse matrix operations, a positive-interaction threshold, strict separation of training and test data, and five-fold evaluation.

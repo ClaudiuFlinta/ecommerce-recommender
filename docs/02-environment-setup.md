@@ -2,13 +2,13 @@
 
 ## 1. Objective
 
-The objective of this stage is to configure a stable and reproducible development environment for implementing the e-commerce recommendation system.
+The objective of this stage is to configure a stable and reproducible development environment for implementing the movie recommendation system.
 
 The environment must support:
 
 - Python-based data processing.
 - Collaborative filtering recommendation algorithms.
-- Local Large Language Model integration.
+- Local Large Language Model integration in a later stage.
 - Data analysis and visualization.
 - Version control and project management.
 
@@ -27,9 +27,9 @@ Development is performed inside an Oracle VirtualBox virtual machine.
 | Allocated CPU cores | 4 |
 | Virtual disk | 123 GB |
 
-The existing Ubuntu installation was retained.
+The existing Ubuntu installation was retained. The system Python installation was not modified.
 
-The system Python installation was not modified.
+The machine has limited resources compared with a modern workstation. This is relevant when selecting local language models and computational settings.
 
 ## 3. Python Environment Management
 
@@ -47,9 +47,7 @@ Miniforge provides Conda and Mamba for environment and package management.
 
 ### 3.2 Creating the Python Environment
 
-A dedicated environment named `ecommerce-recommender` was created using Python 3.11.
-
-The environment creation command:
+A dedicated environment named `ecommerce-recommender` was created using Python 3.11:
 
 ```bash
 mamba create -n ecommerce-recommender python=3.11
@@ -61,11 +59,7 @@ The environment is activated using:
 mamba activate ecommerce-recommender
 ```
 
-The environment was verified to use:
-
-```text
-Python 3.11.18
-```
+The environment was verified to use Python 3.11.18.
 
 ### 3.3 Environment Verification
 
@@ -89,37 +83,50 @@ The isolated environment remains available after restarting the virtual machine 
 
 ## 4. Python Libraries
 
-The following libraries were installed for initial dataset exploration:
+The project dependencies are listed in `requirements.txt`:
 
-```bash
-mamba install pandas numpy matplotlib seaborn jupyter
+```text
+numpy
+pandas
+scipy
+implicit
+scikit-learn
+matplotlib
+seaborn
+jupyter
 ```
 
-Their intended purposes are:
+The libraries have the following purposes:
 
 | Library | Purpose |
 |---|---|
-| pandas | Data loading, manipulation and analysis |
+| pandas | Data loading, manipulation, and analysis |
 | NumPy | Numerical operations |
+| SciPy | Sparse matrix construction and operations |
+| implicit | Implicit-feedback recommendation algorithms, including ALS |
+| scikit-learn | Supporting machine-learning utilities |
 | Matplotlib | Data visualization |
 | Seaborn | Statistical visualization |
-| Jupyter | Interactive notebooks |
+| Jupyter | Interactive analysis |
 
-The installation was verified using:
+The installed versions verified in the project environment were:
 
-```bash
-python -c 'import pandas, numpy, matplotlib, seaborn; print("All libraries installed successfully")'
-```
+| Library | Installed version |
+|---|---|
+| NumPy | 2.4.6 |
+| pandas | 3.1.2 |
+| SciPy | 1.17.1 |
+| implicit | 0.7.3 |
+| scikit-learn | 1.9.1 |
+| Matplotlib | 3.10.9 |
+| Seaborn | 0.13.2 |
+| Jupyter | 1.1.1 |
 
-Expected output:
-
-```text
-All libraries installed successfully
-```
+The installation was verified by importing the libraries from the active environment.
 
 ## 5. Git Installation and Configuration
 
-Git is used for version control, allowing the development process to be tracked and different recommendation system implementations to be maintained independently.
+Git is used for version control, allowing the development process to be tracked and different recommendation-system implementations to be maintained independently.
 
 Installed version:
 
@@ -138,45 +145,37 @@ These settings identify the author of commits.
 
 ## 6. Repository Initialization
 
-The project repository was initialized locally.
+The project repository was initialized locally and connected to GitHub.
+
+The repository is:
+
+`https://github.com/ClaudiuFlinta/ecommerce-recommender`
 
 The initial repository setup included:
 
 ```bash
 git init
-```
-
-An initial commit was created:
-
-```bash
 git add .
 git commit -m "Initial project setup"
 ```
 
-The default branch was renamed to `main`.
+The default branch is named `main`. A separate branch named `classic` was created for the classical recommendation-system implementation.
 
-A separate branch named `classic` was created for the implementation of the classical recommendation system.
+The current working branch during the ALS implementation is `classic`.
 
-The current branch structure is:
-
-```text
-* classic
-  main
-```
-
-### 6.1 Planned Branch Strategy
+### 6.1 Branch Strategy
 
 | Branch | Purpose |
 |---|---|
 | `main` | Main project branch |
-| `classic` | Classical recommendation system |
-| `classic-llm` | LLM-enhanced recommendation system |
+| `classic` | Classical ALS recommendation system |
+| `classic-llm` | Planned LLM-enhanced recommendation system |
 
-The `classic-llm` branch will be created later, after the classical implementation is completed.
+The `classic-llm` branch is planned for a later stage, after the classical implementation is completed.
 
 ## 7. Project Directory Structure
 
-The following directory structure was created:
+The project uses the following main directories:
 
 ```text
 ecommerce-recommender/
@@ -189,16 +188,17 @@ ecommerce-recommender/
 │   └── images/
 │
 ├── models/
-│
 ├── notebooks/
+├── results/
+│   └── als/
 │
 ├── src/
 │   ├── data/
+│   ├── models/
 │   ├── recommendation/
 │   └── evaluation/
 │
 ├── tests/
-│
 ├── README.md
 ├── requirements.txt
 └── .gitignore
@@ -214,14 +214,16 @@ ecommerce-recommender/
 | `docs/images/` | Charts and images used in documentation |
 | `models/` | Saved recommendation models |
 | `notebooks/` | Exploratory analysis notebooks |
+| `results/` | Evaluation outputs and experiment summaries |
 | `src/data/` | Data loading and preprocessing scripts |
-| `src/recommendation/` | Recommendation model implementation |
+| `src/models/` | ALS model training and tuning scripts |
+| `src/recommendation/` | Recommendation generation components |
 | `src/evaluation/` | Evaluation scripts |
 | `tests/` | Automated tests |
 
 ## 8. Git Ignore Configuration
 
-A `.gitignore` file was created to prevent temporary files, local environments and large data/model files from being tracked.
+A `.gitignore` file prevents temporary files, local environments, and large data/model files from being tracked.
 
 Current configuration:
 
@@ -252,11 +254,25 @@ models/*
 .DS_Store
 ```
 
-The raw dataset and processed datasets are excluded from Git to avoid committing large data files.
+The raw dataset and processed datasets are excluded from Git to avoid committing large data files. Generated model files are also excluded.
 
-## 9. Development Environment Summary
+Evaluation outputs are stored separately under `results/als/`.
 
-The development environment has been successfully configured.
+## 9. Reproducibility Considerations
+
+Several measures support reproducibility:
+
+- A dedicated Python environment is used.
+- Dependencies are listed in `requirements.txt`.
+- The MovieLens predefined folds are used consistently.
+- The ALS tuning procedure uses a fixed random seed for its internal validation split.
+- The ALS model uses a fixed random state.
+- Evaluation outputs are saved as CSV files.
+- Git tracks source code and documentation changes.
+
+The exact package versions listed in this chapter describe the environment at the time of implementation. For stricter long-term reproducibility, a fully pinned environment specification can be added later.
+
+## 10. Development Environment Summary
 
 | Component | Status |
 |---|---|
@@ -265,21 +281,17 @@ The development environment has been successfully configured.
 | Miniforge | Installed |
 | Python 3.11 | Installed in isolated environment |
 | Conda and Mamba | Available |
-| Initial Python libraries | Installed and verified |
+| Python libraries | Installed and import-tested |
 | Git | Installed and configured |
-| Local repository | Initialized |
+| GitHub repository | Connected |
 | `main` branch | Created |
 | `classic` branch | Created |
 | Project structure | Created |
 
-## 10. Conclusion
+## 11. Conclusion
 
-The development environment is ready for the next stage of the project.
+The development environment has been configured successfully.
 
-Using a dedicated Python environment ensures that project dependencies remain separate from the operating system.
+Using a dedicated Python environment keeps project dependencies separate from the operating system. Git provides version control and supports the planned separation between the classical recommendation system and the LLM-enhanced implementation.
 
-Git provides version control and supports the planned separation between the classical recommendation system and the LLM-enhanced implementation.
-
-The next stage focuses on exploring and preparing the RetailRocket dataset.
-
-
+The environment is ready for dataset processing, ALS model development, evaluation, and subsequent local LLM integration.
