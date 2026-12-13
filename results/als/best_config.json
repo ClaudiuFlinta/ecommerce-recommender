@@ -1,0 +1,8 @@
+{
+    "factors": 20,
+    "regularization": 0.1,
+    "iterations": 40,
+    "selection_metric": "mean_ndcg@10",
+    "validation_ndcg_mean": 0.20298773596738662,
+    "validation_ndcg_std": 0.0025448542178925543
+}

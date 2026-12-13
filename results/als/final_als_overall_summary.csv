@@ -1,0 +1,2 @@
+folds,evaluated_users_total,users_with_relevant_items,users_without_relevant_items,e2e_precision@10,e2e_recall@10,e2e_ndcg@10,conditional_precision@10,conditional_recall@10,conditional_ndcg@10,mean_catalog_coverage
+5,3831,3717,114,0.27970373047127206,0.2584358865475271,0.36956624146389866,0.27970373047127206,0.2585569449857922,0.36960396718451166,0.9995982535965041
